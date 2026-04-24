@@ -1,29 +1,35 @@
 openapi: 3.1.0
 info:
   title: Dependency Dashboard API
-  version: 0.1.0
-  summary: REST API for tracking software dependencies and their OpenSSF Scorecard results.
+  version: 0.1.1
+  summary: REST API for tracking dependencies and their OpenSSF Scorecard results.
   description: |
-    API for managing a list of tracked dependencies (packages) and their metadata
-    fetched from [deps.dev](https://deps.dev/) (license, Scorecard `overallScore`,
-    deprecation status, etc.).
+    API for managing a list of tracked dependencies and their OpenSSF score
+    fetched from [deps.dev](https://deps.dev/).
+
+    ## Stored fields
+    Persisted per record in SQLite:
+    - `name`
+    - `version`
+    - `openssf_score`
+    - `last_updated_at`
 
     ## Resource identification
-    A dependency is addressed by a hierarchical path mirroring the deps.dev structure:
+    A dependency is addressed by a hierarchical path:
 
-    - `/dependencies/{system}/package/{name}` — the package itself (no specific version).
-    - `/dependencies/{system}/package/{name}/version/{version}` — a specific version of the package.
+    - `/dependencies/package/{name}` — the package itself (no specific version).
+    - `/dependencies/package/{name}/version/{version}` — a specific version.
 
     `{name}` and `{version}` **must be URL-encoded** when they contain reserved
-    characters (e.g. scoped npm names such as `@babel/core` → `%40babel%2Fcore`,
-    Maven `group:artifact` coordinates, etc.).
+    characters (e.g. scoped npm names such as `@babel/core` → `%40babel%2Fcore`).
 
     ## Sync model
-    - `POST /dependencies` fetches data from deps.dev **synchronously** and persists it with the record.
-    - `GET /dependencies/...` refreshes **lazily** when `last_synced_at` is older than the server TTL
-      (default 24 h). If the upstream is unavailable, the cached record is returned together with
-      an `X-Stale: true` response header.
-    - `POST /dependencies/.../refresh` and `POST /dependencies/refresh` force a sync, ignoring the TTL.
+    - `POST /dependencies` fetches the OpenSSF score from deps.dev **synchronously** on create.
+    - `GET /dependencies/...` refreshes **lazily** when `last_updated_at` is older than
+      the server TTL (default 24 h). On upstream failure the cached record is returned
+      with an `X-Stale: true` response header.
+    - `POST /dependencies/.../refresh` and `POST /dependencies/refresh` force a sync,
+      ignoring the TTL.
 
     ## Error conventions
     All 4xx/5xx responses use the [`Error`](#/components/schemas/Error) schema
@@ -46,7 +52,7 @@ tags:
   - name: dependencies
     description: CRUD and queries over tracked dependencies.
   - name: sync
-    description: Manual refresh of data from deps.dev.
+    description: Manual refresh from deps.dev.
 
 paths:
   /dependencies:
@@ -54,13 +60,11 @@ paths:
       tags: [dependencies]
       summary: List dependencies
       description: |
-        Returns a paginated list of dependencies. All filters are optional
-        and are combined with logical AND.
+        Returns a paginated list of dependencies. Filters are optional and combined with AND.
       operationId: listDependencies
       parameters:
         - $ref: '#/components/parameters/NameFilter'
         - $ref: '#/components/parameters/MinOpenssfScore'
-        - $ref: '#/components/parameters/EcosystemFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
         - $ref: '#/components/parameters/Sort'
@@ -77,10 +81,8 @@ paths:
       tags: [dependencies]
       summary: Add a dependency (with automatic deps.dev sync)
       description: |
-        Creates a record and **synchronously** fetches metadata from deps.dev
-        (license, Scorecard `overallScore`, deprecation status, source repo link).
-        If deps.dev does not know the given `(system, name[, version])` combination,
-        `404` is returned. Omit `version` to track the package without pinning a version.
+        Creates a record and **synchronously** fetches the OpenSSF score from deps.dev.
+        Omit `version` to track the package without pinning a version.
       operationId: createDependency
       requestBody:
         required: true
@@ -89,23 +91,15 @@ paths:
             schema:
               $ref: '#/components/schemas/DependencyCreate'
             examples:
-              reactPinned:
-                summary: React 18.2.0 from the NPM ecosystem
+              pinned:
+                summary: Specific version
                 value:
-                  system: NPM
                   name: react
                   version: 18.2.0
-              reactAnyVersion:
-                summary: React without a pinned version
+              unversioned:
+                summary: Without a pinned version
                 value:
-                  system: NPM
                   name: react
-              pypi:
-                summary: PyPI package
-                value:
-                  system: PYPI
-                  name: requests
-                  version: 2.31.0
       responses:
         '201':
           description: Created.
@@ -128,7 +122,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: A record for `(system, name[, version])` already exists.
+          description: A record for the given `(name, version)` already exists.
           content:
             application/json:
               schema:
@@ -136,17 +130,16 @@ paths:
         '502':
           $ref: '#/components/responses/UpstreamError'
 
-  /dependencies/{system}/package/{name}:
+  /dependencies/package/{name}:
     parameters:
-      - $ref: '#/components/parameters/SystemPath'
       - $ref: '#/components/parameters/NamePath'
     get:
       tags: [dependencies]
       summary: Get a package (unversioned)
       description: |
-        Returns a single package record (no specific version). If `last_synced_at` is older
-        than the server TTL, performs a best-effort refresh from deps.dev. On upstream failure,
-        the cached record is returned together with an `X-Stale: true` header.
+        Returns the package record with no pinned version. If `last_updated_at` is older
+        than the server TTL, performs a best-effort refresh from deps.dev. On upstream
+        failure the cached record is returned with an `X-Stale: true` header.
       operationId: getPackage
       responses:
         '200':
@@ -160,30 +153,6 @@ paths:
                 $ref: '#/components/schemas/Dependency'
         '404':
           $ref: '#/components/responses/NotFound'
-    patch:
-      tags: [dependencies]
-      summary: Update manual fields of a package
-      description: |
-        Modifies only fields that do not come from deps.dev (e.g. a manually set `is_deprecated`).
-        Fields synced from deps.dev will be overwritten on the next sync.
-      operationId: updatePackage
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DependencyUpdate'
-      responses:
-        '200':
-          description: Updated.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Dependency'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
     delete:
       tags: [dependencies]
       summary: Delete a package
@@ -194,14 +163,13 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /dependencies/{system}/package/{name}/refresh:
+  /dependencies/package/{name}/refresh:
     parameters:
-      - $ref: '#/components/parameters/SystemPath'
       - $ref: '#/components/parameters/NamePath'
     post:
       tags: [sync]
       summary: Force a deps.dev sync (unversioned)
-      description: Ignores the TTL and fetches fresh data for the package record.
+      description: Ignores the TTL and fetches a fresh OpenSSF score for the package record.
       operationId: refreshPackage
       responses:
         '200':
@@ -215,18 +183,17 @@ paths:
         '502':
           $ref: '#/components/responses/UpstreamError'
 
-  /dependencies/{system}/package/{name}/version/{version}:
+  /dependencies/package/{name}/version/{version}:
     parameters:
-      - $ref: '#/components/parameters/SystemPath'
       - $ref: '#/components/parameters/NamePath'
       - $ref: '#/components/parameters/VersionPath'
     get:
       tags: [dependencies]
       summary: Get a package version
       description: |
-        Returns a single version record. If `last_synced_at` is older than the server TTL,
-        performs a best-effort refresh from deps.dev. On upstream failure, the cached
-        record is returned together with an `X-Stale: true` header.
+        Returns the versioned record. If `last_updated_at` is older than the server TTL,
+        performs a best-effort refresh from deps.dev. On upstream failure the cached
+        record is returned with an `X-Stale: true` header.
       operationId: getPackageVersion
       responses:
         '200':
@@ -240,30 +207,6 @@ paths:
                 $ref: '#/components/schemas/Dependency'
         '404':
           $ref: '#/components/responses/NotFound'
-    patch:
-      tags: [dependencies]
-      summary: Update manual fields of a package version
-      description: |
-        Modifies only fields that do not come from deps.dev (e.g. a manually set `is_deprecated`).
-        Fields synced from deps.dev will be overwritten on the next sync.
-      operationId: updatePackageVersion
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DependencyUpdate'
-      responses:
-        '200':
-          description: Updated.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Dependency'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
     delete:
       tags: [dependencies]
       summary: Delete a package version
@@ -274,44 +217,14 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /dependencies/{system}/package/{name}/version/{version}/tree:
+  /dependencies/package/{name}/version/{version}/refresh:
     parameters:
-      - $ref: '#/components/parameters/SystemPath'
-      - $ref: '#/components/parameters/NamePath'
-      - $ref: '#/components/parameters/VersionPath'
-    get:
-      tags: [dependencies]
-      summary: Get resolved dependency tree
-      description: |
-        Returns the flat, resolved dependency graph for the given package version
-        as reported by deps.dev (`GetDependencies`). Includes the root package at
-        `distance: 0`, direct deps at `distance: 1`, and transitive deps beyond.
-        Cached server-side with the same TTL as other sync paths.
-      operationId: getDependencyTree
-      responses:
-        '200':
-          description: Dependency tree.
-          headers:
-            X-Stale:
-              $ref: '#/components/headers/XStale'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DependencyTree'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
-
-  /dependencies/{system}/package/{name}/version/{version}/refresh:
-    parameters:
-      - $ref: '#/components/parameters/SystemPath'
       - $ref: '#/components/parameters/NamePath'
       - $ref: '#/components/parameters/VersionPath'
     post:
       tags: [sync]
       summary: Force a deps.dev sync (versioned)
-      description: Ignores the TTL and fetches fresh data for the version record.
+      description: Ignores the TTL and fetches a fresh OpenSSF score for the version record.
       operationId: refreshPackageVersion
       responses:
         '200':
@@ -330,13 +243,12 @@ paths:
       tags: [sync]
       summary: Batch deps.dev sync
       description: |
-        Refreshes multiple records at once. Without query params it refreshes all;
-        with query params the scope is limited to the same filters as `GET /dependencies`.
+        Refreshes multiple records at once. Without query params refreshes all;
+        with query params applies the same filters as `GET /dependencies`.
       operationId: refreshDependencies
       parameters:
         - $ref: '#/components/parameters/NameFilter'
         - $ref: '#/components/parameters/MinOpenssfScore'
-        - $ref: '#/components/parameters/EcosystemFilter'
       responses:
         '200':
           description: Sync summary.
@@ -349,22 +261,13 @@ paths:
 
 components:
   parameters:
-    SystemPath:
-      name: system
-      in: path
-      required: true
-      description: Package ecosystem (deps.dev `system`). See `Ecosystem` enum.
-      schema:
-        $ref: '#/components/schemas/Ecosystem'
-
     NamePath:
       name: name
       in: path
       required: true
       description: |
         Package name. Must be URL-encoded when it contains reserved characters
-        (e.g. `@babel/core` → `%40babel%2Fcore`, Maven `group:artifact` →
-        `group%3Aartifact`).
+        (e.g. `@babel/core` → `%40babel%2Fcore`).
       schema:
         type: string
         minLength: 1
@@ -375,7 +278,7 @@ components:
       name: version
       in: path
       required: true
-      description: Package version string (URL-encoded if it contains reserved characters).
+      description: Package version (URL-encoded if it contains reserved characters).
       schema:
         type: string
         minLength: 1
@@ -397,21 +300,13 @@ components:
       name: min_openssf_score
       in: query
       required: false
-      description: Filters records where `openssf_score >= min_openssf_score`. Range 0–10.
+      description: Filter to records where `openssf_score >= min_openssf_score`. Range 0–10.
       schema:
         type: number
         format: float
         minimum: 0
         maximum: 10
       example: 7.5
-
-    EcosystemFilter:
-      name: ecosystem
-      in: query
-      required: false
-      description: Restricts results to a single ecosystem.
-      schema:
-        $ref: '#/components/schemas/Ecosystem'
 
     Limit:
       name: limit
@@ -439,8 +334,8 @@ components:
       in: query
       required: false
       description: |
-        Sort key. A `-` prefix means descending. Records with a null `openssf_score`
-        are ordered last on ASC and first on DESC.
+        Sort key. `-` prefix means descending. Null `openssf_score` is ordered last on ASC,
+        first on DESC.
       schema:
         type: string
         enum:
@@ -448,13 +343,13 @@ components:
           - -name
           - openssf_score
           - -openssf_score
-          - updated_at
-          - -updated_at
-        default: -updated_at
+          - last_updated_at
+          - -last_updated_at
+        default: -last_updated_at
 
   headers:
     XStale:
-      description: Present and equal to `true` when the refresh failed and cached data was returned.
+      description: Present and `true` when a refresh failed and cached data was returned.
       schema:
         type: boolean
 
@@ -477,7 +372,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             code: not_found
-            message: "dependency NPM/react@18.2.0 not found"
+            message: "dependency react@18.2.0 not found"
 
     UpstreamError:
       description: Error communicating with deps.dev.
@@ -490,47 +385,20 @@ components:
             message: "deps.dev request failed: 503 Service Unavailable"
 
   schemas:
-    Ecosystem:
-      type: string
-      description: |
-        Package ecosystem supported by deps.dev (used as the `system` path segment).
-        Values match the upstream `PackageKey.system` enum exactly.
-      enum:
-        - NPM
-        - GO
-        - PYPI
-        - CARGO
-        - MAVEN
-        - NUGET
-        - RUBYGEMS
-      example: NPM
-
     Dependency:
       type: object
       description: |
-        Full representation of a tracked dependency. Fields sourced from deps.dev
-        (`licenses`, `advisories`, `description`, `owners`, `published_at`,
-        `openssf_score`, `source_repo_url`, `is_deprecated`) are refreshed on sync;
-        bookkeeping fields (`created_at`, `updated_at`, `last_synced_at`) are
-        managed by this API.
+        A tracked dependency. Persisted columns: `name`, `version`, `openssf_score`,
+        `last_updated_at`.
       required:
-        - system
         - name
-        - licenses
-        - advisories
-        - is_deprecated
-        - created_at
-        - updated_at
+        - last_updated_at
       properties:
-        system:
-          allOf:
-            - $ref: '#/components/schemas/Ecosystem'
-          description: Ecosystem identifier (matches `{system}` in the resource path).
         name:
           type: string
           minLength: 1
           maxLength: 200
-          description: Package name (matches `{name}` in the resource path).
+          description: Package name.
           example: react
         version:
           type: [string, "null"]
@@ -538,192 +406,33 @@ components:
           maxLength: 100
           description: |
             Package version. `null` for unversioned package records
-            (`/dependencies/{system}/package/{name}`).
+            (`/dependencies/package/{name}`).
           example: 18.2.0
-        description:
-          type: [string, "null"]
-          description: Package description from upstream registry metadata (via deps.dev).
-          example: React is a JavaScript library for building user interfaces.
-        owners:
-          type: array
-          description: Package owners/maintainers reported by deps.dev.
-          items:
-            type: string
-          example: [facebook]
-        licenses:
-          type: array
-          description: SPDX license identifiers reported by deps.dev.
-          items:
-            type: string
-          example: [MIT]
-        advisories:
-          type: array
-          description: Known security advisory IDs (GHSA/CVE/OSV) reported by deps.dev.
-          items:
-            type: string
-            pattern: '^(GHSA|CVE|OSV)-[A-Za-z0-9-]+$'
-          example: []
         openssf_score:
           type: [number, "null"]
           format: float
           minimum: 0
           maximum: 10
           description: |
-            OpenSSF Scorecard `overallScore` for the linked project (source: deps.dev).
+            OpenSSF Scorecard `overallScore` for the package (source: deps.dev).
             `null` when the project has no computed scorecard or has not been synced yet.
           example: 8.4
-        is_deprecated:
-          type: boolean
-          description: Package deprecation status per deps.dev (or set manually via PATCH).
-          example: false
-        source_repo_url:
-          type: [string, "null"]
-          format: uri
-          description: Source repository URL linked to the package (from deps.dev).
-          example: https://github.com/facebook/react
-        published_at:
-          type: [string, "null"]
-          format: date-time
-          description: Upstream publication timestamp of the version (deps.dev `createdAt`).
-          example: 2026-01-13T12:25:52Z
-        last_synced_at:
-          type: [string, "null"]
+        last_updated_at:
+          type: string
           format: date-time
           readOnly: true
           description: Timestamp of the last successful deps.dev sync.
           example: 2026-04-24T10:15:00Z
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          example: 2026-04-20T08:00:00Z
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-          example: 2026-04-24T10:15:00Z
-
-    DependencyTree:
-      type: object
-      description: |
-        Resolved dependency graph for a single package version, mirroring the
-        deps.dev `GetDependencies` response. The `dependencies` array is flat and
-        includes the root at `distance: 0`.
-      required:
-        - package
-        - version
-        - dependency_count
-        - direct_count
-        - indirect_count
-        - dependencies
-      properties:
-        package:
-          $ref: '#/components/schemas/PackageKey'
-        version:
-          type: string
-          description: Version of the root package.
-          example: 2.1.3
-        dependency_count:
-          type: integer
-          minimum: 0
-          description: Total number of dependencies (direct + indirect).
-        direct_count:
-          type: integer
-          minimum: 0
-          description: Number of direct dependencies (distance = 1).
-        indirect_count:
-          type: integer
-          minimum: 0
-          description: Number of indirect dependencies (distance > 1).
-        dependencies:
-          type: array
-          items:
-            $ref: '#/components/schemas/TreeNode'
-
-    PackageKey:
-      type: object
-      description: Ecosystem-qualified package identifier.
-      required: [system, name]
-      properties:
-        system:
-          $ref: '#/components/schemas/Ecosystem'
-        name:
-          type: string
-          minLength: 1
-          example: ai-database
-
-    TreeNode:
-      type: object
-      description: Single node in a resolved dependency tree (flat list).
-      required:
-        - package
-        - version
-        - type
-        - created_at
-        - licenses
-        - advisories
-        - distance
-        - dependency_count
-        - errors
-      properties:
-        package:
-          $ref: '#/components/schemas/PackageKey'
-        version:
-          type: string
-          description: Resolved version.
-          example: 18.2.0
-        type:
-          type: string
-          description: Dependency relationship (`""` = normal; `dev`, `peer`, `optional`).
-          example: ""
-        created_at:
-          type: integer
-          description: Unix timestamp (seconds) of the version's publication upstream.
-          example: 1768242352
-        description:
-          type: string
-          description: Package description from the upstream registry.
-        owners:
-          type: array
-          items:
-            type: string
-        licenses:
-          type: array
-          items:
-            type: string
-          example: [MIT]
-        advisories:
-          type: array
-          items:
-            type: string
-            pattern: '^(GHSA|CVE|OSV)-[A-Za-z0-9-]+$'
-          example: []
-        distance:
-          type: integer
-          minimum: 0
-          description: Graph distance from the root (0 = root, 1 = direct, >1 = transitive).
-        dependency_count:
-          type: integer
-          minimum: 0
-          description: Transitive dependency count for this node itself.
-        errors:
-          type: array
-          description: Resolution errors for this node.
-          items:
-            type: string
 
     DependencyCreate:
       type: object
       description: |
         Input for `POST /dependencies`. Omit `version` to track the package without
-        pinning a version. Remaining `Dependency` fields are populated by the server
-        after syncing with deps.dev.
+        pinning a version. The `openssf_score` and `last_updated_at` fields are
+        populated by the server after syncing with deps.dev.
       required:
-        - system
         - name
       properties:
-        system:
-          $ref: '#/components/schemas/Ecosystem'
         name:
           type: string
           minLength: 1
@@ -734,18 +443,6 @@ components:
           minLength: 1
           maxLength: 100
           example: 18.2.0
-
-    DependencyUpdate:
-      type: object
-      description: |
-        Manual-field update. All fields optional; omission means no change.
-        Fields reproduced from deps.dev (license, `openssf_score`, `source_repo_url`)
-        are intentionally not exposed here — they will be overwritten on the next sync.
-      properties:
-        is_deprecated:
-          type: boolean
-          description: Manual override of the deprecation status.
-          example: true
 
     DependencyList:
       type: object
@@ -788,10 +485,8 @@ components:
           description: Failure details (optional, capped to the first N errors).
           items:
             type: object
-            required: [system, name, code, message]
+            required: [name, code, message]
             properties:
-              system:
-                $ref: '#/components/schemas/Ecosystem'
               name:
                 type: string
                 example: left-pad
@@ -803,7 +498,7 @@ components:
                 example: upstream_error
               message:
                 type: string
-                example: "deps.dev returned 404 for NPM/left-pad@0.0.1"
+                example: "deps.dev returned 404 for left-pad@0.0.1"
 
     Error:
       type: object
@@ -820,5 +515,5 @@ components:
           example: "min_openssf_score must be between 0 and 10"
         details:
           type: object
-          description: Arbitrary endpoint-specific context (e.g. the offending field).
+          description: Arbitrary endpoint-specific context.
           additionalProperties: true
