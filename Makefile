@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend build build-backend build-frontend test test-backend test-frontend tidy install compose-dev compose-dev-down compose-prod compose-prod-down
+.PHONY: dev dev-backend dev-frontend build build-backend build-frontend test test-backend test-frontend tidy install compose-dev compose-dev-down compose-prod compose-prod-down docs-api docs-api-serve docs-api-lint
 
 install:
 	cd backend && go mod tidy
@@ -40,3 +40,12 @@ compose-prod:
 
 compose-prod-down:
 	docker compose -f docker-compose.prod.yml down
+
+docs-api:
+	npx --yes @redocly/cli@latest build-docs docs/openapi.yaml -o docs/api.html
+
+docs-api-serve:
+	npx --yes @redocly/cli@latest preview-docs docs/openapi.yaml
+
+docs-api-lint:
+	npx --yes @redocly/cli@latest lint docs/openapi.yaml

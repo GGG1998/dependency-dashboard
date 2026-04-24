@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+
+commit_msg_file="$1"
+commit_msg=$(head -n1 "$commit_msg_file")
+
+pattern='^(fix|feat|chore|build|ci|docs|style|refactor|test|BREAKING CHANGE)(\([^)]+\))?!?: .+'
+
+if ! printf '%s' "$commit_msg" | grep -Eq "$pattern"; then
+  echo "Niepoprawny format commit message."
+  echo ""
+  echo "Oczekiwany format: <type>(opcjonalny-scope)!: tresc"
+  echo "Dozwolone typy: fix, feat, chore, build, ci, docs, style, refactor, test, BREAKING CHANGE"
+  echo ""
+  echo "Przyklady:"
+  echo "  feat: add user authentication"
+  echo "  fix(api): handle null response"
+  echo "  BREAKING CHANGE: rework config schema"
+  echo ""
+  echo "Otrzymano: $commit_msg"
+  exit 1
+fi
