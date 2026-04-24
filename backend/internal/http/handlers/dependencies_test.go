@@ -96,7 +96,7 @@ func mustSeed(t *testing.T, env *testEnv, name string, version *string, score fl
 	t.Helper()
 	env.client.score = ptr(score)
 	env.client.err = nil
-	if _, err := env.svc.Create(context.Background(), name, version); err != nil {
+	if _, err := env.svc.Create(context.Background(), "NPM", name, version); err != nil {
 		t.Fatalf("seed %s: %v", name, err)
 	}
 }
@@ -332,7 +332,7 @@ func TestDelete_Happy(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("expected empty body, got %q", rec.Body)
 	}
-	if _, _, err := env.svc.Get(context.Background(), "react", ptr("18.2.0")); !errors.Is(err, dependencies.ErrNotFound) {
+	if _, _, err := env.svc.Get(context.Background(), "NPM", "react", ptr("18.2.0")); !errors.Is(err, dependencies.ErrNotFound) {
 		t.Errorf("expected row gone, got err=%v", err)
 	}
 }

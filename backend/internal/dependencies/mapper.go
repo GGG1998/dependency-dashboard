@@ -2,19 +2,27 @@ package dependencies
 
 import (
 	"database/sql"
+	"time"
 
 	"github.com/gabrieldomanowski/dependency-dashboard/backend/internal/dependencies/gen"
 )
 
-// fromRow converts a sqlc-generated row into the public Dependency type.
-func fromRow(r gen.Dependency) Dependency {
-	d := Dependency{Name: r.Name, LastUpdatedAt: r.LastUpdatedAt.UTC()}
-	if r.Version.Valid {
-		v := r.Version.String
+func fromGetRow(r gen.GetDependencyRow) Dependency {
+	return buildDep(r.System, r.Name, r.Version, r.OpenssfScore, r.LastUpdatedAt)
+}
+
+func fromListRow(r gen.ListDependenciesRow) Dependency {
+	return buildDep(r.System, r.Name, r.Version, r.OpenssfScore, r.LastUpdatedAt)
+}
+
+func buildDep(system, name string, version sql.NullString, score sql.NullFloat64, updated time.Time) Dependency {
+	d := Dependency{System: system, Name: name, LastUpdatedAt: updated.UTC()}
+	if version.Valid {
+		v := version.String
 		d.Version = &v
 	}
-	if r.OpenssfScore.Valid {
-		s := r.OpenssfScore.Float64
+	if score.Valid {
+		s := score.Float64
 		d.OpenSSFScore = &s
 	}
 	return d

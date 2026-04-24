@@ -14,6 +14,7 @@ type Dependency struct {
 	Version       sql.NullString
 	OpenssfScore  sql.NullFloat64
 	LastUpdatedAt time.Time
+	System        string
 }
 
 type Placeholder struct {

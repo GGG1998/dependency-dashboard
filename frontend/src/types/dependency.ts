@@ -1,4 +1,5 @@
 export type Dependency = {
+  type: string
   name: string
   version: string | null
   openssf_score: number | null

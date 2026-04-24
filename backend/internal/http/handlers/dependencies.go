@@ -23,6 +23,7 @@ func (h *DependenciesHandler) Mount(r chi.Router) {
 	r.Route("/dependencies", func(r chi.Router) {
 		r.Get("/", h.list)
 		r.Post("/", h.create)
+		r.Get("/lookup", h.lookup)
 		r.Route("/package/{name}", func(r chi.Router) {
 			r.Get("/", h.getPackage)
 			r.Delete("/", h.deletePackage)
@@ -35,6 +36,7 @@ func (h *DependenciesHandler) Mount(r chi.Router) {
 }
 
 type createRequest struct {
+	Type    string  `json:"type,omitempty"`
 	Name    string  `json:"name"`
 	Version *string `json:"version,omitempty"`
 }
@@ -93,12 +95,56 @@ func (h *DependenciesHandler) create(w http.ResponseWriter, r *http.Request) {
 		req.Version = &v
 	}
 
-	dep, err := h.svc.Create(r.Context(), name, req.Version)
+	system := strings.TrimSpace(req.Type)
+	if system == "" {
+		var err error
+		system, err = QuerySystem(r, h.svc.DefaultSystem())
+		if err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+	} else if len(system) > 32 {
+		WriteServiceError(w, newValidation("type", "type must be at most 32 characters"))
+		return
+	}
+
+	dep, err := h.svc.Create(r.Context(), system, name, req.Version)
 	if err != nil {
 		WriteServiceError(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusCreated, dep)
+}
+
+func (h *DependenciesHandler) lookup(w http.ResponseWriter, r *http.Request) {
+	system, err := QuerySystem(r, h.svc.DefaultSystem())
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	if system == "" {
+		WriteServiceError(w, newValidation("type", "type is required"))
+		return
+	}
+	name, err := QueryName(r)
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	version, err := QueryVersion(r)
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	dep, stale, err := h.svc.Lookup(r.Context(), system, name, version)
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	if stale {
+		w.Header().Set("X-Stale", "true")
+	}
+	WriteJSON(w, http.StatusOK, dep)
 }
 
 func (h *DependenciesHandler) getPackage(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +170,12 @@ func (h *DependenciesHandler) handleGet(w http.ResponseWriter, r *http.Request, 
 		}
 		version = &v
 	}
-	dep, stale, err := h.svc.Get(r.Context(), name, version)
+	system, err := QuerySystem(r, h.svc.DefaultSystem())
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	dep, stale, err := h.svc.Get(r.Context(), system, name, version)
 	if err != nil {
 		WriteServiceError(w, err)
 		return
@@ -158,7 +209,12 @@ func (h *DependenciesHandler) handleDelete(w http.ResponseWriter, r *http.Reques
 		}
 		version = &v
 	}
-	if err := h.svc.Delete(r.Context(), name, version); err != nil {
+	system, err := QuerySystem(r, h.svc.DefaultSystem())
+	if err != nil {
+		WriteServiceError(w, err)
+		return
+	}
+	if err := h.svc.Delete(r.Context(), system, name, version); err != nil {
 		WriteServiceError(w, err)
 		return
 	}

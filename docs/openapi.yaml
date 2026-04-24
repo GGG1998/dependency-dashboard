@@ -9,6 +9,7 @@ info:
 
     ## Stored fields
     Persisted per record in SQLite:
+    - `type` (deps.dev ecosystem: `npm`, `go`, `pypi`, `maven`, …)
     - `name`
     - `version`
     - `openssf_score`
@@ -59,6 +60,7 @@ paths:
         Returns a paginated list of dependencies. Filters are optional and combined with AND.
       operationId: listDependencies
       parameters:
+        - $ref: '#/components/parameters/TypeFilter'
         - $ref: '#/components/parameters/NameFilter'
         - $ref: '#/components/parameters/MinOpenssfScore'
         - $ref: '#/components/parameters/Limit'
@@ -125,9 +127,45 @@ paths:
         '502':
           $ref: '#/components/responses/UpstreamError'
 
+  /dependencies/lookup:
+    get:
+      tags: [dependencies]
+      summary: Look up a dependency, fetching from deps.dev if not stored
+      description: |
+        Returns the dependency identified by (`type`, `name`, `version`). If the
+        record is not yet stored locally, it is fetched from deps.dev and
+        persisted synchronously, then returned. On cache hits, TTL-based refresh
+        applies (same semantics as `GET /dependencies/package/{name}/...`).
+      operationId: lookupDependency
+      parameters:
+        - $ref: '#/components/parameters/TypeQuery'
+        - $ref: '#/components/parameters/NameQuery'
+        - $ref: '#/components/parameters/VersionQuery'
+      responses:
+        '200':
+          description: Dependency.
+          headers:
+            X-Stale:
+              $ref: '#/components/headers/XStale'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dependency'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Package does not exist in deps.dev.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+
   /dependencies/package/{name}:
     parameters:
       - $ref: '#/components/parameters/NamePath'
+      - $ref: '#/components/parameters/TypeQuery'
     get:
       tags: [dependencies]
       summary: Get a package (unversioned)
@@ -162,6 +200,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/NamePath'
       - $ref: '#/components/parameters/VersionPath'
+      - $ref: '#/components/parameters/TypeQuery'
     get:
       tags: [dependencies]
       summary: Get a package version
@@ -212,6 +251,53 @@ components:
       in: path
       required: true
       description: Package version (URL-encoded if it contains reserved characters).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: 18.2.0
+
+    TypeQuery:
+      name: type
+      in: query
+      required: false
+      description: |
+        deps.dev ecosystem / package system (e.g. `npm`, `go`, `pypi`, `maven`,
+        `cargo`). When omitted, the server falls back to its configured default
+        (`DEPSDEV_SYSTEM`, typically `NPM`).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 32
+      example: npm
+
+    TypeFilter:
+      name: type
+      in: query
+      required: false
+      description: Exact-match filter by ecosystem.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 32
+      example: npm
+
+    NameQuery:
+      name: name
+      in: query
+      required: true
+      description: Package name.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      example: react
+
+    VersionQuery:
+      name: version
+      in: query
+      required: false
+      description: Optional package version.
       schema:
         type: string
         minLength: 1
@@ -306,9 +392,16 @@ components:
         A tracked dependency. Persisted columns: `name`, `version`, `openssf_score`,
         `last_updated_at`.
       required:
+        - type
         - name
         - last_updated_at
       properties:
+        type:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: deps.dev ecosystem (e.g. `npm`, `go`, `pypi`, `maven`).
+          example: npm
         name:
           type: string
           minLength: 1
@@ -348,6 +441,14 @@ components:
       required:
         - name
       properties:
+        type:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: |
+            deps.dev ecosystem. Optional; falls back to the server default
+            (`DEPSDEV_SYSTEM`) when omitted.
+          example: npm
         name:
           type: string
           minLength: 1

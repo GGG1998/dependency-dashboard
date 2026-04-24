@@ -8,7 +8,7 @@ import { useDependencies } from './hooks/useDependencies'
 function App() {
   const [name, setName] = useState('')
   const [minScore, setMinScore] = useState<number | null>(null)
-  const { data, loading, error } = useDependencies(name, minScore)
+  const { data, loading, error, lookedUp } = useDependencies(name, minScore)
   const items = data?.items ?? []
 
   return (
@@ -38,6 +38,7 @@ function App() {
             {data && (
               <p className="mt-2 text-xs text-slate-500">
                 Showing {items.length} of {data.total}
+                {lookedUp && ' — fetched from deps.dev'}
               </p>
             )}
           </div>

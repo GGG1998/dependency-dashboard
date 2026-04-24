@@ -14,28 +14,31 @@ import (
 const countDependencies = `-- name: CountDependencies :one
 SELECT COUNT(*)
   FROM dependencies
- WHERE (?1 IS NULL OR LOWER(name) LIKE ?1)
-   AND (?2 IS NULL OR openssf_score >= ?2)
+ WHERE (?1 IS NULL OR system = ?1)
+   AND (?2 IS NULL OR LOWER(name) LIKE ?2)
+   AND (?3 IS NULL OR openssf_score >= ?3)
 `
 
 type CountDependenciesParams struct {
+	SystemEq interface{}
 	NameLike interface{}
 	MinScore interface{}
 }
 
 func (q *Queries) CountDependencies(ctx context.Context, arg CountDependenciesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countDependencies, arg.NameLike, arg.MinScore)
+	row := q.db.QueryRowContext(ctx, countDependencies, arg.SystemEq, arg.NameLike, arg.MinScore)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createDependency = `-- name: CreateDependency :exec
-INSERT INTO dependencies (name, version, openssf_score, last_updated_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO dependencies (system, name, version, openssf_score, last_updated_at)
+VALUES (?, ?, ?, ?, ?)
 `
 
 type CreateDependencyParams struct {
+	System        string
 	Name          string
 	Version       sql.NullString
 	OpenssfScore  sql.NullFloat64
@@ -44,6 +47,7 @@ type CreateDependencyParams struct {
 
 func (q *Queries) CreateDependency(ctx context.Context, arg CreateDependencyParams) error {
 	_, err := q.db.ExecContext(ctx, createDependency,
+		arg.System,
 		arg.Name,
 		arg.Version,
 		arg.OpenssfScore,
@@ -54,17 +58,19 @@ func (q *Queries) CreateDependency(ctx context.Context, arg CreateDependencyPara
 
 const deleteDependency = `-- name: DeleteDependency :execrows
 DELETE FROM dependencies
- WHERE name = ?
+ WHERE system = ?
+   AND name = ?
    AND COALESCE(version, '') = COALESCE(?, '')
 `
 
 type DeleteDependencyParams struct {
+	System  string
 	Name    string
 	Version sql.NullString
 }
 
 func (q *Queries) DeleteDependency(ctx context.Context, arg DeleteDependencyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteDependency, arg.Name, arg.Version)
+	result, err := q.db.ExecContext(ctx, deleteDependency, arg.System, arg.Name, arg.Version)
 	if err != nil {
 		return 0, err
 	}
@@ -72,21 +78,32 @@ func (q *Queries) DeleteDependency(ctx context.Context, arg DeleteDependencyPara
 }
 
 const getDependency = `-- name: GetDependency :one
-SELECT name, version, openssf_score, last_updated_at
+SELECT system, name, version, openssf_score, last_updated_at
   FROM dependencies
- WHERE name = ?
+ WHERE system = ?
+   AND name = ?
    AND COALESCE(version, '') = COALESCE(?, '')
 `
 
 type GetDependencyParams struct {
+	System  string
 	Name    string
 	Version sql.NullString
 }
 
-func (q *Queries) GetDependency(ctx context.Context, arg GetDependencyParams) (Dependency, error) {
-	row := q.db.QueryRowContext(ctx, getDependency, arg.Name, arg.Version)
-	var i Dependency
+type GetDependencyRow struct {
+	System        string
+	Name          string
+	Version       sql.NullString
+	OpenssfScore  sql.NullFloat64
+	LastUpdatedAt time.Time
+}
+
+func (q *Queries) GetDependency(ctx context.Context, arg GetDependencyParams) (GetDependencyRow, error) {
+	row := q.db.QueryRowContext(ctx, getDependency, arg.System, arg.Name, arg.Version)
+	var i GetDependencyRow
 	err := row.Scan(
+		&i.System,
 		&i.Name,
 		&i.Version,
 		&i.OpenssfScore,
@@ -96,26 +113,38 @@ func (q *Queries) GetDependency(ctx context.Context, arg GetDependencyParams) (D
 }
 
 const listDependencies = `-- name: ListDependencies :many
-SELECT name,
+SELECT system,
+       name,
        version,
        openssf_score,
        last_updated_at
   FROM dependencies
- WHERE (?1 IS NULL OR LOWER(name) LIKE ?1)
-   AND (?2 IS NULL OR openssf_score >= ?2)
- LIMIT ?4
-OFFSET ?3
+ WHERE (?1 IS NULL OR system = ?1)
+   AND (?2 IS NULL OR LOWER(name) LIKE ?2)
+   AND (?3 IS NULL OR openssf_score >= ?3)
+ LIMIT ?5
+OFFSET ?4
 `
 
 type ListDependenciesParams struct {
+	SystemEq  interface{}
 	NameLike  interface{}
 	MinScore  interface{}
 	OffsetVal int64
 	LimitVal  int64
 }
 
-func (q *Queries) ListDependencies(ctx context.Context, arg ListDependenciesParams) ([]Dependency, error) {
+type ListDependenciesRow struct {
+	System        string
+	Name          string
+	Version       sql.NullString
+	OpenssfScore  sql.NullFloat64
+	LastUpdatedAt time.Time
+}
+
+func (q *Queries) ListDependencies(ctx context.Context, arg ListDependenciesParams) ([]ListDependenciesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDependencies,
+		arg.SystemEq,
 		arg.NameLike,
 		arg.MinScore,
 		arg.OffsetVal,
@@ -125,10 +154,11 @@ func (q *Queries) ListDependencies(ctx context.Context, arg ListDependenciesPara
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Dependency{}
+	items := []ListDependenciesRow{}
 	for rows.Next() {
-		var i Dependency
+		var i ListDependenciesRow
 		if err := rows.Scan(
+			&i.System,
 			&i.Name,
 			&i.Version,
 			&i.OpenssfScore,
@@ -151,13 +181,15 @@ const updateDependencyScore = `-- name: UpdateDependencyScore :execrows
 UPDATE dependencies
    SET openssf_score = ?,
        last_updated_at = ?
- WHERE name = ?
+ WHERE system = ?
+   AND name = ?
    AND COALESCE(version, '') = COALESCE(?, '')
 `
 
 type UpdateDependencyScoreParams struct {
 	OpenssfScore  sql.NullFloat64
 	LastUpdatedAt time.Time
+	System        string
 	Name          string
 	Version       sql.NullString
 }
@@ -166,6 +198,7 @@ func (q *Queries) UpdateDependencyScore(ctx context.Context, arg UpdateDependenc
 	result, err := q.db.ExecContext(ctx, updateDependencyScore,
 		arg.OpenssfScore,
 		arg.LastUpdatedAt,
+		arg.System,
 		arg.Name,
 		arg.Version,
 	)
