@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend build build-backend build-frontend test test-backend test-frontend tidy install compose-dev compose-dev-down compose-prod compose-prod-down docs-api docs-api-serve docs-api-lint
+.PHONY: dev dev-backend dev-frontend build build-backend build-frontend test test-backend test-frontend tidy install compose-dev compose-dev-down compose-prod compose-prod-down docs-api docs-api-serve docs-api-lint sqlc
 
 install:
 	cd backend && go mod tidy
@@ -49,3 +49,6 @@ docs-api-serve:
 
 docs-api-lint:
 	npx --yes @redocly/cli@latest lint docs/openapi.yaml
+
+sqlc:
+	cd backend && sqlc generate

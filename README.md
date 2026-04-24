@@ -12,6 +12,7 @@ frontend/  Vite + React + TS + Tailwind v3
 - Go 1.26+
 - Node.js 25+
 - A C toolchain (macOS: `xcode-select --install`) — required by `mattn/go-sqlite3` (CGO).
+- [`sqlc`](https://sqlc.dev) — only needed when modifying SQL schema or queries (`brew install sqlc`, or see [install docs](https://docs.sqlc.dev/en/latest/overview/install.html)).
 
 ## Install
 
@@ -58,6 +59,20 @@ Tear down with `make compose-dev-down` / `make compose-prod-down`. SQLite data p
 ```sh
 make build          # backend binary → backend/bin/server, frontend → frontend/dist
 ```
+
+## Database & sqlc
+
+SQLite schema lives in `backend/internal/db/migrations/` as numbered `NNNN_*.sql` files — embedded into the backend binary at build time and applied automatically on startup. Add new migrations as new files; never edit ones that have already been applied.
+
+Hand-written queries live in `backend/internal/dependencies/queries.sql`. [`sqlc`](https://sqlc.dev) generates typed Go bindings from those queries plus the migration schema into `backend/internal/dependencies/gen/` (committed to the repo). Config: `backend/sqlc.yaml`.
+
+Regenerate after editing `queries.sql` or any migration file:
+
+```sh
+make sqlc
+```
+
+Install sqlc once (macOS): `brew install sqlc`. Other platforms: see the [install docs](https://docs.sqlc.dev/en/latest/overview/install.html).
 
 ## Test
 

@@ -26,3 +26,6 @@ backend/*.test
 # Editor
 .vscode/
 .idea/
+
+# AI
+.playwright-mcp
