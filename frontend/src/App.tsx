@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { DependenciesTable } from './components/DependenciesTable'
 import { ScoreChart } from './components/ScoreChart'
+import { ScoreFilter } from './components/ScoreFilter'
 import { SearchBar } from './components/SearchBar'
 import { useDependencies } from './hooks/useDependencies'
 
 function App() {
   const [name, setName] = useState('')
-  const { data, loading, error } = useDependencies(name)
+  const [minScore, setMinScore] = useState<number | null>(null)
+  const { data, loading, error } = useDependencies(name, minScore)
   const items = data?.items ?? []
 
   return (
@@ -19,7 +21,10 @@ function App() {
           </p>
         </header>
 
-        <SearchBar onChange={setName} />
+        <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
+          <SearchBar onChange={setName} />
+          <ScoreFilter onChange={setMinScore} />
+        </div>
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
