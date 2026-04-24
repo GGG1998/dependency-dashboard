@@ -1,0 +1,15 @@
+{
+  "versionKey": {
+    "system": "NPM",
+    "name": "react",
+    "version": "19.0.0"
+  },
+  "relatedProjects": [
+    {
+      "projectKey": {
+        "id": "github.com/facebook/react"
+      },
+      "relationType": "SOURCE_REPO"
+    }
+  ]
+}

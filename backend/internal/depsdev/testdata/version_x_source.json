@@ -1,0 +1,10 @@
+{
+  "relatedProjects": [
+    {
+      "projectKey": {
+        "id": "github.com/foo/bar"
+      },
+      "relationType": "SOURCE_REPO"
+    }
+  ]
+}
