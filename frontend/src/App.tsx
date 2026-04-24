@@ -1,24 +1,44 @@
-import { useEffect, useState } from 'react'
-import { api } from './lib/api'
+import { useState } from 'react'
+import { DependenciesTable } from './components/DependenciesTable'
+import { ScoreChart } from './components/ScoreChart'
+import { SearchBar } from './components/SearchBar'
+import { useDependencies } from './hooks/useDependencies'
 
 function App() {
-  const [health, setHealth] = useState<string>('checking...')
-
-  useEffect(() => {
-    api<{ status: string }>('/health')
-      .then((d) => setHealth(d.status))
-      .catch((e) => setHealth(`error: ${e.message}`))
-  }, [])
+  const [name, setName] = useState('')
+  const { data, loading, error } = useDependencies(name)
+  const items = data?.items ?? []
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-8">
-      <div className="max-w-xl w-full bg-white rounded-2xl shadow p-8 space-y-4">
-        <h1 className="text-3xl font-bold text-blue-600">Dependency Dashboard</h1>
-        <p className="text-slate-600">
-          React + TypeScript + Tailwind + Vite, talking to a Go + SQLite backend.
-        </p>
-        <div className="rounded-lg bg-slate-100 px-4 py-3 font-mono text-sm">
-          GET /api/health → <span className="font-semibold">{health}</span>
+    <main className="min-h-screen bg-slate-50 text-slate-900">
+      <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-10">
+        <header className="space-y-2">
+          <h1 className="text-3xl font-bold text-blue-600">Dependency Dashboard</h1>
+          <p className="text-slate-600">
+            Tracked dependencies and their OpenSSF Scorecard results.
+          </p>
+        </header>
+
+        <SearchBar onChange={setName} />
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            Failed to load dependencies: {error}
+          </div>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <DependenciesTable items={items} loading={loading} />
+            {data && (
+              <p className="mt-2 text-xs text-slate-500">
+                Showing {items.length} of {data.total}
+              </p>
+            )}
+          </div>
+          <div className="lg:col-span-1">
+            <ScoreChart items={items} />
+          </div>
         </div>
       </div>
     </main>
