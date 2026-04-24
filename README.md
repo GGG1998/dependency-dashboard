@@ -42,17 +42,24 @@ cp frontend/.env.example frontend/.env
 
 Two stacks: `docker-compose.dev.yml` (hot-reload, source bind-mounted) and `docker-compose.prod.yml` (multi-stage built images, nginx in front).
 
-Services in both: `redis`, `backend`, `frontend`.
+Services in both: `backend`, `frontend`.
 
 ```sh
-# Dev — Vite on :5173, Go on :8080, Redis on :6379. Source is bind-mounted.
+# Dev — Vite on :5173, Go on :8080. Source is bind-mounted.
 make compose-dev
 
 # Prod — nginx on :80 proxies /api to the backend container. Images are built multi-stage.
 make compose-prod
 ```
 
-Tear down with `make compose-dev-down` / `make compose-prod-down`. SQLite data persists in the `backend_data` volume; Redis in `redis_data`.
+Or invoke Compose directly (rebuilds images first):
+
+```sh
+docker-compose -f docker-compose.dev.yml up --build
+docker-compose -f docker-compose.prod.yml up --build
+```
+
+Tear down with `make compose-dev-down` / `make compose-prod-down`. SQLite data persists in the `backend_data` volume.
 
 ## Build
 

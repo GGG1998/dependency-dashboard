@@ -8,7 +8,6 @@ import (
 type Config struct {
 	Port           string
 	DBPath         string
-	RedisURL       string
 	DepsDevBaseURL string
 	DepsDevSystem  string
 	DepsDevTimeout time.Duration
@@ -19,7 +18,6 @@ func Load() Config {
 	return Config{
 		Port:           getEnv("PORT", "8080"),
 		DBPath:         getEnv("DB_PATH", "./data.db"),
-		RedisURL:       getEnv("REDIS_URL", "redis://localhost:6379/0"),
 		DepsDevBaseURL: getEnv("DEPSDEV_BASE_URL", "https://api.deps.dev"),
 		DepsDevSystem:  getEnv("DEPSDEV_SYSTEM", "NPM"),
 		DepsDevTimeout: getDuration("DEPSDEV_TIMEOUT", 10*time.Second),
