@@ -74,6 +74,23 @@ make sqlc
 
 Install sqlc once (macOS): `brew install sqlc`. Other platforms: see the [install docs](https://docs.sqlc.dev/en/latest/overview/install.html).
 
+## Searching & deps.dev lookup
+
+The search box on the frontend first queries the local list (case-insensitive substring match on `name`). If nothing matches, it falls back to an on-demand deps.dev lookup via `GET /api/v1/dependencies/lookup` — but lookup requires the **full package name**, not a prefix.
+
+Accepted inputs:
+
+- `react` — exact name, uses the configured default ecosystem (`DEPSDEV_SYSTEM`, default `NPM`).
+- `react@18.2.0` — exact name + version.
+- `npm/lodash`, `go/github.com/gin-gonic/gin`, `pypi/requests` — `type/name` form, picks the ecosystem explicitly.
+- `npm/react@18.2.0` — fully qualified.
+
+Not supported — partial names won't resolve in deps.dev and the lookup will fail silently (the empty list stays on screen):
+
+- `re`, `rea`, `reac` — prefixes are not expanded. Type the full package name.
+
+Successful lookups are persisted to the local DB, so subsequent searches hit the cache and show the full row immediately.
+
 ## Test
 
 ```sh
