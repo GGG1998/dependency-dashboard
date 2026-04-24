@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dependency Dashboard API
-  version: 0.1.1
+  version: 0.1.2
   summary: REST API for tracking dependencies and their OpenSSF Scorecard results.
   description: |
     API for managing a list of tracked dependencies and their OpenSSF score
@@ -67,7 +67,6 @@ paths:
         - $ref: '#/components/parameters/MinOpenssfScore'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
-        - $ref: '#/components/parameters/Sort'
       responses:
         '200':
           description: List of dependencies.
@@ -328,24 +327,6 @@ components:
         type: integer
         minimum: 0
         default: 0
-
-    Sort:
-      name: sort
-      in: query
-      required: false
-      description: |
-        Sort key. `-` prefix means descending. Null `openssf_score` is ordered last on ASC,
-        first on DESC.
-      schema:
-        type: string
-        enum:
-          - name
-          - -name
-          - openssf_score
-          - -openssf_score
-          - last_updated_at
-          - -last_updated_at
-        default: -last_updated_at
 
   headers:
     XStale:
