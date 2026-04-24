@@ -28,8 +28,8 @@ SELECT name,
   FROM dependencies
  WHERE (sqlc.narg('name_like') IS NULL OR LOWER(name) LIKE sqlc.narg('name_like'))
    AND (sqlc.narg('min_score') IS NULL OR openssf_score >= sqlc.narg('min_score'))
- LIMIT ?
-OFFSET ?;
+ LIMIT sqlc.arg('limit_val')
+OFFSET sqlc.arg('offset_val');
 
 -- name: CountDependencies :one
 SELECT COUNT(*)

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dependency Dashboard API
-  version: 0.1.2
+  version: 0.1.3
   summary: REST API for tracking dependencies and their OpenSSF Scorecard results.
   description: |
     API for managing a list of tracked dependencies and their OpenSSF score
@@ -28,8 +28,6 @@ info:
     - `GET /dependencies/...` refreshes **lazily** when `last_updated_at` is older than
       the server TTL (default 24 h). On upstream failure the cached record is returned
       with an `X-Stale: true` response header.
-    - `POST /dependencies/.../refresh` and `POST /dependencies/refresh` force a sync,
-      ignoring the TTL.
 
     ## Error conventions
     All 4xx/5xx responses use the [`Error`](#/components/schemas/Error) schema
@@ -51,8 +49,6 @@ servers:
 tags:
   - name: dependencies
     description: CRUD and queries over tracked dependencies.
-  - name: sync
-    description: Manual refresh from deps.dev.
 
 paths:
   /dependencies:
@@ -162,26 +158,6 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /dependencies/package/{name}/refresh:
-    parameters:
-      - $ref: '#/components/parameters/NamePath'
-    post:
-      tags: [sync]
-      summary: Force a deps.dev sync (unversioned)
-      description: Ignores the TTL and fetches a fresh OpenSSF score for the package record.
-      operationId: refreshPackage
-      responses:
-        '200':
-          description: Synced.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Dependency'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
-
   /dependencies/package/{name}/version/{version}:
     parameters:
       - $ref: '#/components/parameters/NamePath'
@@ -215,48 +191,6 @@ paths:
           description: Deleted.
         '404':
           $ref: '#/components/responses/NotFound'
-
-  /dependencies/package/{name}/version/{version}/refresh:
-    parameters:
-      - $ref: '#/components/parameters/NamePath'
-      - $ref: '#/components/parameters/VersionPath'
-    post:
-      tags: [sync]
-      summary: Force a deps.dev sync (versioned)
-      description: Ignores the TTL and fetches a fresh OpenSSF score for the version record.
-      operationId: refreshPackageVersion
-      responses:
-        '200':
-          description: Synced.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Dependency'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
-
-  /dependencies/refresh:
-    post:
-      tags: [sync]
-      summary: Batch deps.dev sync
-      description: |
-        Refreshes multiple records at once. Without query params refreshes all;
-        with query params applies the same filters as `GET /dependencies`.
-      operationId: refreshDependencies
-      parameters:
-        - $ref: '#/components/parameters/NameFilter'
-        - $ref: '#/components/parameters/MinOpenssfScore'
-      responses:
-        '200':
-          description: Sync summary.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RefreshSummary'
-        '400':
-          $ref: '#/components/responses/BadRequest'
 
 components:
   parameters:
@@ -446,40 +380,6 @@ components:
           type: integer
           minimum: 0
           example: 0
-
-    RefreshSummary:
-      type: object
-      required: [refreshed, failed]
-      properties:
-        refreshed:
-          type: integer
-          minimum: 0
-          description: Number of records synced successfully.
-          example: 120
-        failed:
-          type: integer
-          minimum: 0
-          description: Number of records that failed to sync.
-          example: 2
-        errors:
-          type: array
-          description: Failure details (optional, capped to the first N errors).
-          items:
-            type: object
-            required: [name, code, message]
-            properties:
-              name:
-                type: string
-                example: left-pad
-              version:
-                type: [string, "null"]
-                example: 0.0.1
-              code:
-                type: string
-                example: upstream_error
-              message:
-                type: string
-                example: "deps.dev returned 404 for left-pad@0.0.1"
 
     Error:
       type: object

@@ -149,31 +149,3 @@ func TestService_Get_StaleUpstreamFailureReturnsStale(t *testing.T) {
 	}
 }
 
-func TestService_ForceRefresh_PropagatesUpstreamError(t *testing.T) {
-	client := &stubClient{score: ptr(5.0)}
-	svc := newServiceWithClock(t, client, time.Hour, time.Now)
-	if _, err := svc.Create(context.Background(), "react", ptr("18.2.0")); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	client.err = depsdev.ErrUpstream
-	if _, err := svc.ForceRefresh(context.Background(), "react", ptr("18.2.0")); !errors.Is(err, depsdev.ErrUpstream) {
-		t.Fatalf("expected ErrUpstream, got %v", err)
-	}
-}
-
-func TestService_ForceRefresh_IgnoresTTL(t *testing.T) {
-	clock := time.Date(2026, 4, 24, 10, 0, 0, 0, time.UTC)
-	client := &stubClient{score: ptr(5.0)}
-	svc := newServiceWithClock(t, client, 24*time.Hour, func() time.Time { return clock })
-	if _, err := svc.Create(context.Background(), "react", ptr("18.2.0")); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	client.score = ptr(9.9) // still within TTL, but force should still refresh
-	d, err := svc.ForceRefresh(context.Background(), "react", ptr("18.2.0"))
-	if err != nil {
-		t.Fatalf("force: %v", err)
-	}
-	if d.OpenSSFScore == nil || *d.OpenSSFScore != 9.9 {
-		t.Errorf("expected 9.9, got %v", d.OpenSSFScore)
-	}
-}

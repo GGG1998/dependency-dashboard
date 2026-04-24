@@ -101,25 +101,25 @@ SELECT name,
        openssf_score,
        last_updated_at
   FROM dependencies
- WHERE (?3 IS NULL OR LOWER(name) LIKE ?3)
-   AND (?4 IS NULL OR openssf_score >= ?4)
- LIMIT ?
-OFFSET ?
+ WHERE (?1 IS NULL OR LOWER(name) LIKE ?1)
+   AND (?2 IS NULL OR openssf_score >= ?2)
+ LIMIT ?4
+OFFSET ?3
 `
 
 type ListDependenciesParams struct {
-	NameLike interface{}
-	MinScore interface{}
-	Limit    int64
-	Offset   int64
+	NameLike  interface{}
+	MinScore  interface{}
+	OffsetVal int64
+	LimitVal  int64
 }
 
 func (q *Queries) ListDependencies(ctx context.Context, arg ListDependenciesParams) ([]Dependency, error) {
 	rows, err := q.db.QueryContext(ctx, listDependencies,
 		arg.NameLike,
 		arg.MinScore,
-		arg.Limit,
-		arg.Offset,
+		arg.OffsetVal,
+		arg.LimitVal,
 	)
 	if err != nil {
 		return nil, err

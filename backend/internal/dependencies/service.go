@@ -1,7 +1,7 @@
 // Package dependencies owns the sync orchestration for tracked dependencies:
 // persistence is delegated to sqlc-generated code under ./gen; this file adds
-// the deps.dev sync semantics (synchronous on create, lazy TTL refresh on get,
-// explicit force refresh) and maps DB errors to the package sentinels.
+// the deps.dev sync semantics (synchronous on create, lazy TTL refresh on get)
+// and maps DB errors to the package sentinels.
 package dependencies
 
 import (
@@ -98,16 +98,6 @@ func (s *Service) Get(ctx context.Context, name string, version *string) (*Depen
 	return refreshed, false, nil
 }
 
-// ForceRefresh ignores the TTL and always hits deps.dev; upstream failure is a
-// hard error (maps to HTTP 502).
-func (s *Service) ForceRefresh(ctx context.Context, name string, version *string) (*Dependency, error) {
-	d, err := s.getOne(ctx, name, version)
-	if err != nil {
-		return nil, err
-	}
-	return s.refresh(ctx, d)
-}
-
 // Delete removes a record.
 func (s *Service) Delete(ctx context.Context, name string, version *string) error {
 	rows, err := s.q.DeleteDependency(ctx, gen.DeleteDependencyParams{
@@ -145,10 +135,10 @@ func (s *Service) List(ctx context.Context, f ListFilter) ([]Dependency, int, er
 	}
 
 	rows, err := s.q.ListDependencies(ctx, gen.ListDependenciesParams{
-		NameLike: nameLike,
-		MinScore: minScore,
-		Limit:    int64(limit),
-		Offset:   int64(f.Offset),
+		NameLike:  nameLike,
+		MinScore:  minScore,
+		LimitVal:  int64(limit),
+		OffsetVal: int64(f.Offset),
 	})
 	if err != nil {
 		return nil, 0, err

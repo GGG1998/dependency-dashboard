@@ -6,6 +6,8 @@ import (
 
 	"github.com/gabrieldomanowski/dependency-dashboard/backend/internal/config"
 	"github.com/gabrieldomanowski/dependency-dashboard/backend/internal/db"
+	"github.com/gabrieldomanowski/dependency-dashboard/backend/internal/dependencies"
+	"github.com/gabrieldomanowski/dependency-dashboard/backend/internal/depsdev"
 	httpapi "github.com/gabrieldomanowski/dependency-dashboard/backend/internal/http"
 )
 
@@ -22,7 +24,9 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 
-	r := httpapi.NewRouter(conn)
+	depsClient := depsdev.New(cfg.DepsDevBaseURL, cfg.DepsDevTimeout)
+	depsSvc := dependencies.NewService(conn, depsClient, cfg.DepsDevSystem, cfg.SyncTTL)
+	r := httpapi.NewRouter(depsSvc)
 
 	addr := ":" + cfg.Port
 	log.Printf("listening on %s", addr)
